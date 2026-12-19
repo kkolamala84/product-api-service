@@ -28,12 +28,17 @@ jobs:
       AUTOMATION_PASSWORD: ${{ secrets.AUTOMATION_PASSWORD }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check out PR code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Resolve credentials (secret if set, else ephemeral CI-only values)
         run: |
@@ -55,11 +60,17 @@ jobs:
           for i in $(seq 1 50); do curl -sf "$BASE_URL/health" && break; sleep 0.2; done
           curl -sf "$BASE_URL/health"
 
-      - name: Validate OpenAPI and regenerate client + contract tests from the live spec
+      - name: Export OpenAPI spec from source
+        run: npm run export:openapi
+
+      - name: Validate OpenAPI spec
+        run: npm run validate:openapi
+
+      - name: Regenerate API client + contract tests from the live spec
+        run: OPENAPI_URL="$BASE_URL/openapi.json" node scripts/generate-from-openapi.mjs
+
+      - name: Drift-check generated files against the PR
         run: |
-          npm run export:openapi
-          npm run validate:openapi
-          OPENAPI_URL="$BASE_URL/openapi.json" node scripts/generate-from-openapi.mjs
           if ! git diff --exit-code -- openapi.json tests/generated; then
             echo "::error::OpenAPI/generated files are stale. Run 'npm run generate' locally and commit the result."
             exit 1

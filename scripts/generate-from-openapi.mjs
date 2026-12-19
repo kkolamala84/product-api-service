@@ -77,7 +77,10 @@ ${clientMethods}
 const exampleFor = (param) => param.example ?? param.schema?.example ?? param.schema?.default ?? 1;
 const contractTests = operations.map((op) => {
   const pathArgs = op.pathParams.map((p) => JSON.stringify(exampleFor(p))).join(', ');
-  const callArgs = [pathArgs, op.exampleBody !== undefined ? 'uniquify(body)' : ''].filter(Boolean).join(', ');
+  const queryExample = op.queryParams.length
+    ? `{ params: { ${op.queryParams.map((qp) => `${qp.name}: ${JSON.stringify(exampleFor(qp))}`).join(', ')} } }`
+    : '';
+  const callArgs = [pathArgs, op.exampleBody !== undefined ? 'uniquify(body)' : '', queryExample].filter(Boolean).join(', ');
   const bodyDecl = op.exampleBody !== undefined ? `\n    const body = ${JSON.stringify(op.exampleBody, null, 6).replace(/\n/g, '\n    ')};` : '';
   const unauth = op.secured ? `
   test('${op.operationId} rejects unauthenticated requests with 401', async ({ anonApi }) => {${bodyDecl}

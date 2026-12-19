@@ -80,6 +80,21 @@ module.exports = {
         },
       },
     },
+    '/api/products/search': {
+      get: {
+        tags: ['Products'], operationId: 'searchProducts', summary: 'Search products by sku, name, or description',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 1 }, example: 'Widget', description: 'Case-insensitive substring match on sku, name, and description' },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, minimum: 1, maximum: 200 }, example: 50 },
+          { name: 'offset', in: 'query', schema: { type: 'integer', default: 0, minimum: 0 }, example: 0 },
+        ],
+        responses: {
+          200: { description: 'Matching product page', content: { 'application/json': { schema: { $ref: '#/components/schemas/ProductPage' } } } },
+          400: errorResponse('Missing query parameter q'), 401: errorResponse('Missing/invalid token'),
+        },
+      },
+    },
     '/api/products/{id}': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' }, example: 999999999, description: 'Generated contract tests use a non-existent id so they never mutate real data; happy-path CRUD is covered by hand-written tests.' }],
       get: {

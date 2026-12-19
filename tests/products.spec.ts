@@ -55,3 +55,27 @@ test.describe('product CRUD lifecycle', () => {
     expect((await api.deleteProduct(missingId)).status()).toBe(404);
   });
 });
+
+test.describe('product search', () => {
+  test('search matches name/sku/description case-insensitively and requires q', async ({ api }) => {
+    const marker = `Zebra${Date.now()}`;
+    const created = await (await api.createProduct({
+      sku: uniqueSku(), name: `${marker} Gadget`, description: 'searchable', price: 3,
+    })).json();
+    try {
+      const res = await api.searchProducts({ params: { q: marker.toLowerCase() } });
+      expect(res.status()).toBe(200);
+      const page = await res.json();
+      expect(page.items.some((p: { id: number }) => p.id === created.id)).toBe(true);
+
+      const noMatch = await api.searchProducts({ params: { q: 'no-such-product-xyz' } });
+      expect(noMatch.status()).toBe(200);
+      expect((await noMatch.json()).total).toBe(0);
+
+      const missingQ = await api.searchProducts();
+      expect(missingQ.status()).toBe(400);
+    } finally {
+      await api.deleteProduct(created.id);
+    }
+  });
+});

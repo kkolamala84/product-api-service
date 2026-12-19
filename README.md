@@ -15,6 +15,7 @@ GitHub Pages and (optionally) deploys the service to Render.
 | POST | `/api/auth/signin` | – | `{username, password}` → Bearer JWT |
 | POST | `/api/products` | Bearer | Create product (201; 409 on duplicate `sku`) |
 | GET | `/api/products?limit&offset` | Bearer | List products |
+| GET | `/api/products/search?q=` | Bearer | Search products by sku/name/description |
 | GET | `/api/products/{id}` | Bearer | Get product |
 | PUT | `/api/products/{id}` | Bearer | Replace product |
 | DELETE | `/api/products/{id}` | Bearer | Delete product (204) |
@@ -48,6 +49,51 @@ SQLite, generate-from-live-spec, Playwright):
 npm run test:local
 npm run report              # open the Playwright HTML report
 ```
+
+## Creating the automation password and GitHub secrets
+
+There is no sign-up flow and no user database: the username is fixed as
+`automation_user`, and **you invent the password yourself**, then store the
+same value in each environment. The service compares the sign-in password
+against the stored value. Generate the password and the JWT signing secret:
+
+```bash
+openssl rand -base64 24   # -> AUTOMATION_PASSWORD
+openssl rand -hex 32      # -> JWT_SECRET
+```
+
+**Locally**, put both in `.env` (gitignored — never commit it):
+
+```bash
+cp .env.example .env
+# edit .env:
+#   AUTOMATION_USERNAME=automation_user
+#   AUTOMATION_PASSWORD=<generated password>
+#   JWT_SECRET=<generated hex string>
+```
+
+**In GitHub**, add them as repository secrets so CI can sign in. Either via
+the UI — repo **Settings → Secrets and variables → Actions → New repository
+secret**, once for `AUTOMATION_PASSWORD` and once for `JWT_SECRET` — or from
+the terminal, reading straight from `.env` without printing the values:
+
+```bash
+grep '^AUTOMATION_PASSWORD=' .env | cut -d= -f2- | gh secret set AUTOMATION_PASSWORD
+grep '^JWT_SECRET=' .env | cut -d= -f2- | gh secret set JWT_SECRET
+gh secret list   # verify: both names listed (values are write-only)
+```
+
+(Run inside a clone of this repo, or add `--repo <owner>/<repo>` to each
+`gh` command.) On Render, set the same two as environment variables in the
+dashboard.
+
+The one rule: **the password must match everywhere the tests run against a
+service** — local tests read `.env`, CI tests read the GitHub secret, and the
+service under test must have been started with that same value. A mismatch
+shows up as `401 INVALID_CREDENTIALS` at sign-in. Note that a green CI run
+alone does not prove the secrets exist (workflows mint ephemeral fallback
+values when secrets are absent, e.g. on fork PRs); the names appearing in
+`gh secret list` / Settings is the real proof.
 
 ## How it works
 
@@ -112,7 +158,7 @@ Key design decisions:
 | `adhoc-api-tests.yml` | Manual (`workflow_dispatch`) | Full suite vs ephemeral service, or vs any deployed `base_url` (generates from *its* `/openapi.json`); optional `--grep` |
 | `deploy-service.yml` | Push to `main` / manual | Render deploy hook + health wait; skips cleanly until configured |
 
-Repository configuration:
+Repository configuration (see "Creating the automation password and GitHub secrets" above for the exact commands):
 
 | Kind | Name | Purpose |
 |---|---|---|

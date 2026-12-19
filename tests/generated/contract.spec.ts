@@ -58,12 +58,21 @@ test.describe('generated contract tests (from OpenAPI examples)', () => {
   });
 
   test('listProducts rejects unauthenticated requests with 401', async ({ anonApi }) => {
-    const res = await anonApi.listProducts();
+    const res = await anonApi.listProducts({ params: { limit: 50, offset: 0 } });
     expect(res.status()).toBe(401);
   });
   test('listProducts (GET /api/products) returns a documented status', async ({ api, anonApi }) => {
-    const res = await api.listProducts();
+    const res = await api.listProducts({ params: { limit: 50, offset: 0 } });
     expect([200, 401]).toContain(res.status());
+  });
+
+  test('searchProducts rejects unauthenticated requests with 401', async ({ anonApi }) => {
+    const res = await anonApi.searchProducts({ params: { q: "Widget", limit: 50, offset: 0 } });
+    expect(res.status()).toBe(401);
+  });
+  test('searchProducts (GET /api/products/search) returns a documented status', async ({ api, anonApi }) => {
+    const res = await api.searchProducts({ params: { q: "Widget", limit: 50, offset: 0 } });
+    expect([200, 400, 401]).toContain(res.status());
   });
 
   test('signIn (POST /api/auth/signin) returns a documented status', async ({ api, anonApi }) => {

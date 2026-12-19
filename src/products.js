@@ -52,6 +52,22 @@ function productRouter(db) {
     return res.json({ items: rows.map(rowToProduct), total, limit, offset });
   });
 
+  // Must be registered before GET /:id, otherwise "search" is parsed as an id.
+  router.get('/search', (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (!q) {
+      return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'query parameter q is required' } });
+    }
+    const limit = Math.min(Math.max(Number(req.query.limit || 50), 1), 200);
+    const offset = Math.max(Number(req.query.offset || 0), 0);
+    const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
+    const where = "sku LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\'";
+    const rows = db.prepare(`SELECT * FROM products WHERE ${where} ORDER BY id LIMIT ? OFFSET ?`)
+      .all(like, like, like, limit, offset);
+    const total = db.prepare(`SELECT COUNT(*) AS c FROM products WHERE ${where}`).get(like, like, like).c;
+    return res.json({ items: rows.map(rowToProduct), total, limit, offset });
+  });
+
   router.get('/:id', (req, res) => {
     const id = parseId(req, res);
     if (id === null) return undefined;

@@ -32,6 +32,11 @@ export class ApiClient {
     return this.request.get('/api/products', { params: options?.params });
   }
 
+  /** GET /api/products/search - Search products by sku, name, or description */
+  searchProducts(options?: { params?: Record<string, string | number> }): Promise<APIResponse> {
+    return this.request.get('/api/products/search', { params: options?.params });
+  }
+
   /** POST /api/auth/signin - Sign in and get a Bearer token */
   signIn(body: Record<string, unknown>, options?: { params?: Record<string, string | number> }): Promise<APIResponse> {
     return this.request.post('/api/auth/signin', { data: body, params: options?.params });

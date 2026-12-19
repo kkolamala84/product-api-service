@@ -1,0 +1,111 @@
+name: Adhoc API tests (manual)
+
+# Run the full suite on demand: against an ephemeral in-runner service
+# (default) or against any deployed environment by passing its base URL.
+# The client + contract tests are generated from that environment's
+# /openapi.json, so you test the contract it actually serves.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Deployed service base URL (blank = ephemeral in-runner service)'
+        required: false
+        default: ''
+      grep:
+        description: 'Optional Playwright --grep pattern (e.g. "CRUD" or "contract")'
+        required: false
+        default: ''
+
+permissions:
+  contents: write # publish the Playwright report to gh-pages
+
+jobs:
+  adhoc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AUTOMATION_USERNAME: automation_user
+      AUTOMATION_PASSWORD: ${{ secrets.AUTOMATION_PASSWORD }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      INPUT_BASE_URL: ${{ inputs.base_url }}
+      INPUT_GREP: ${{ inputs.grep }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Prepare target environment
+        run: |
+          if [ -n "$INPUT_BASE_URL" ]; then
+            if [ -z "$AUTOMATION_PASSWORD" ]; then
+              echo "::error::Testing a deployed environment needs the AUTOMATION_PASSWORD repository secret."
+              exit 1
+            fi
+            echo "BASE_URL=${INPUT_BASE_URL%/}" >> "$GITHUB_ENV"
+          else
+            echo "BASE_URL=http://127.0.0.1:3100" >> "$GITHUB_ENV"
+            if [ -z "$AUTOMATION_PASSWORD" ]; then
+              PW="$(openssl rand -hex 16)"; echo "::add-mask::$PW"
+              echo "AUTOMATION_PASSWORD=$PW" >> "$GITHUB_ENV"
+            fi
+            if [ -z "$JWT_SECRET" ]; then
+              JS="$(openssl rand -hex 32)"; echo "::add-mask::$JS"
+              echo "JWT_SECRET=$JS" >> "$GITHUB_ENV"
+            fi
+          fi
+
+      - name: Deploy ephemeral service (only when no base_url given)
+        if: inputs.base_url == ''
+        env:
+          PORT: '3100'
+          DATABASE_PATH: ':memory:'
+        run: |
+          nohup node src/server.js > service.log 2>&1 &
+          echo "SERVICE_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 50); do curl -sf "$BASE_URL/health" && break; sleep 0.2; done
+          curl -sf "$BASE_URL/health"
+
+      - name: Wait for deployed service (free-tier cold starts can take ~1 min)
+        if: inputs.base_url != ''
+        run: |
+          for i in $(seq 1 60); do curl -sf "$BASE_URL/health" && break; sleep 5; done
+          curl -sf "$BASE_URL/health"
+
+      - name: Generate client + contract tests from the target's OpenAPI
+        run: OPENAPI_URL="$BASE_URL/openapi.json" node scripts/generate-from-openapi.mjs
+
+      - name: Run Playwright API tests
+        run: |
+          if [ -n "$INPUT_GREP" ]; then
+            npx playwright test --grep "$INPUT_GREP"
+          else
+            npx playwright test
+          fi
+
+      - name: Upload Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-adhoc-${{ github.run_number }}
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Publish Playwright report to GitHub Pages
+        if: always()
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./playwright-report
+          destination_dir: reports/adhoc-${{ github.run_number }}
+          keep_files: true
+
+      - name: Link the report in the run summary
+        if: always()
+        run: 'echo "Playwright report: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/reports/adhoc-${{ github.run_number }}/" >> "$GITHUB_STEP_SUMMARY"'
+
+      - name: Stop ephemeral service
+        if: always() && inputs.base_url == ''
+        run: kill "$SERVICE_PID" 2>/dev/null || true

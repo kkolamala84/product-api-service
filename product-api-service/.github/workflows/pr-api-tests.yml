@@ -1,0 +1,142 @@
+name: PR API tests
+
+# Every PR gets an ephemeral deployment of the service inside the runner
+# (in-memory SQLite), contract tests generated from its live /openapi.json,
+# the full Playwright API suite, and a sticky PR comment with the report.
+# No external host, no shared state, no waiting on cold starts.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write # push the Playwright report to the gh-pages branch
+  pull-requests: write
+
+concurrency:
+  group: pr-api-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PORT: '3100'
+      BASE_URL: http://127.0.0.1:3100
+      DATABASE_PATH: ':memory:'
+      AUTOMATION_USERNAME: automation_user
+      AUTOMATION_PASSWORD: ${{ secrets.AUTOMATION_PASSWORD }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Resolve credentials (secret if set, else ephemeral CI-only values)
+        run: |
+          # Fork PRs cannot read secrets; ephemeral values keep the gate
+          # runnable without ever committing a real password.
+          if [ -z "$AUTOMATION_PASSWORD" ]; then
+            PW="$(openssl rand -hex 16)"; echo "::add-mask::$PW"
+            echo "AUTOMATION_PASSWORD=$PW" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$JWT_SECRET" ]; then
+            JS="$(openssl rand -hex 32)"; echo "::add-mask::$JS"
+            echo "JWT_SECRET=$JS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Deploy service (ephemeral, in-runner)
+        run: |
+          nohup node src/server.js > service.log 2>&1 &
+          echo "SERVICE_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 50); do curl -sf "$BASE_URL/health" && break; sleep 0.2; done
+          curl -sf "$BASE_URL/health"
+
+      - name: Validate OpenAPI and regenerate client + contract tests from the live spec
+        run: |
+          npm run export:openapi
+          npm run validate:openapi
+          OPENAPI_URL="$BASE_URL/openapi.json" node scripts/generate-from-openapi.mjs
+          if ! git diff --exit-code -- openapi.json tests/generated; then
+            echo "::error::OpenAPI/generated files are stale. Run 'npm run generate' locally and commit the result."
+            exit 1
+          fi
+
+      - name: Build Swagger preview for this PR
+        run: npm run build:swagger
+
+      - name: Run Playwright API tests
+        id: tests
+        continue-on-error: true
+        run: npx playwright test
+
+      - name: Upload Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-pr-${{ github.event.pull_request.number }}
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Publish Playwright report to GitHub Pages (clickable link, no download)
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./playwright-report
+          destination_dir: reports/pr-${{ github.event.pull_request.number }}
+          keep_files: true # preserve Swagger at root and other PRs' reports
+
+      - name: Upload Swagger preview + test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swagger-preview-pr-${{ github.event.pull_request.number }}
+          path: |
+            dist-pages/
+            test-results/
+            service.log
+          retention-days: 14
+
+      - name: Comment results on the PR (sticky)
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        with:
+          script: |
+            const fs = require('fs');
+            let stats = {};
+            try { stats = JSON.parse(fs.readFileSync('test-results/results.json', 'utf8')).stats; } catch {}
+            const passed = stats.expected ?? '?', failed = stats.unexpected ?? '?', flaky = stats.flaky ?? 0;
+            const ok = process.env.TEST_OUTCOME === 'success';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const marker = '<!-- product-api-pr-tests -->';
+            const body = [
+              marker,
+              `## ${ok ? '✅' : '❌'} API tests ${ok ? 'passed' : 'failed'}`,
+              '',
+              `| Passed | Failed | Flaky |`,
+              `|---|---|---|`,
+              `| ${passed} | ${failed} | ${flaky} |`,
+              '',
+              `- 📊 **Playwright HTML report**: [open the report](https://${context.repo.owner}.github.io/${context.repo.repo}/reports/pr-${context.payload.pull_request.number}/) (also kept as the \`playwright-report-pr-${context.payload.pull_request.number}\` artifact in [this workflow run](${runUrl}))`,
+              `- 📘 **Swagger preview for this PR**: \`swagger-preview-pr-${context.payload.pull_request.number}\` artifact in the same run (published to GitHub Pages after merge to \`main\`)`,
+              `- 🔐 Tests signed in as \`automation_user\` via \`ApiSignIn\` and injected the Bearer token into every request`,
+              `- 🧬 Client + contract tests were regenerated from the running service's \`/openapi.json\` and checked for drift`,
+            ].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({ ...context.repo, issue_number: context.payload.pull_request.number });
+            const existing = comments.find(c => c.body.includes(marker));
+            if (existing) await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            else await github.rest.issues.createComment({ ...context.repo, issue_number: context.payload.pull_request.number, body });
+
+      - name: Stop service
+        if: always()
+        run: kill "$SERVICE_PID" 2>/dev/null || true
+
+      - name: Fail the check if tests failed
+        if: steps.tests.outcome != 'success'
+        run: exit 1

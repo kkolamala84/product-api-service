@@ -1,0 +1,23 @@
+# Render Blueprint: free web service. Note the free tier spins down after
+# ~15 min idle and its filesystem is ephemeral, so the SQLite file resets on
+# spin-down/redeploy. Fine for a learning/demo API; use Postgres (or a paid
+# persistent disk) when data must survive.
+services:
+  - type: web
+    name: product-api-service
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: DATABASE_PATH
+        value: /tmp/products.db
+      - key: AUTOMATION_USERNAME
+        value: automation_user
+      - key: AUTOMATION_PASSWORD
+        sync: false # set in the Render dashboard; same value as the GitHub secret
+      - key: JWT_SECRET
+        sync: false

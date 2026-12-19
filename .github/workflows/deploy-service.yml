@@ -1,0 +1,52 @@
+name: Deploy service (Render, optional)
+
+# Deploys main to Render via a deploy hook, then waits for /health.
+# Skips cleanly until you configure:
+#   secret  RENDER_DEPLOY_HOOK_URL  (Render dashboard -> service -> Deploy Hook)
+#   variable SERVICE_URL            (e.g. https://product-api-service.onrender.com)
+#   On Render itself: AUTOMATION_PASSWORD + JWT_SECRET env vars.
+# PRs never deploy here - they use the ephemeral in-runner service.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'render.yaml'
+      - '.github/workflows/deploy-service.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-service
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      SERVICE_URL: ${{ vars.SERVICE_URL }}
+    steps:
+      - name: Trigger Render deploy
+        id: hook
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL secret not set - skipping deploy. See README 'Deploying the service'." >> "$GITHUB_STEP_SUMMARY"
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          curl -sf -X POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+          echo "Render deploy triggered." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait for health (allows for free-tier spin-up)
+        if: steps.hook.outputs.deployed == 'true' && env.SERVICE_URL != ''
+        run: |
+          for i in $(seq 1 60); do curl -sf "$SERVICE_URL/health" && break; sleep 5; done
+          curl -sf "$SERVICE_URL/health"
+          echo "Service healthy at $SERVICE_URL - Swagger: $SERVICE_URL/docs" >> "$GITHUB_STEP_SUMMARY"

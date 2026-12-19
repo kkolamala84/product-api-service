@@ -1,0 +1,9 @@
+node_modules/
+.env
+data/*.db
+data/*.db-*
+playwright-report/
+test-results/
+dist-pages/
+*.log
+.DS_Store

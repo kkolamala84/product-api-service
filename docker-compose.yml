@@ -1,0 +1,12 @@
+services:
+  api:
+    build: .
+    ports: ['3000:3000']
+    environment:
+      AUTOMATION_USERNAME: automation_user
+      AUTOMATION_PASSWORD: ${AUTOMATION_PASSWORD:?set AUTOMATION_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    volumes:
+      - product-data:/data
+volumes:
+  product-data:

@@ -1,0 +1,33 @@
+{
+  "name": "product-api-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Authenticated Product CRUD API (Node + SQLite) with OpenAPI, generated Playwright API tests, and GitHub Actions PR gates",
+  "type": "commonjs",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "export:openapi": "node scripts/export-openapi.mjs",
+    "validate:openapi": "node scripts/validate-openapi.mjs",
+    "generate": "node scripts/export-openapi.mjs && node scripts/generate-from-openapi.mjs --file openapi.json",
+    "generate:from-url": "node scripts/generate-from-openapi.mjs --url ${OPENAPI_URL:-http://127.0.0.1:3000/openapi.json}",
+    "build:swagger": "node scripts/build-swagger-site.mjs",
+    "test:api": "playwright test",
+    "test:local": "bash scripts/run-local-tests.sh",
+    "report": "playwright show-report"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.0",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "^12.1.0",
+    "@playwright/test": "^1.55.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

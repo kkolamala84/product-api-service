@@ -1,0 +1,46 @@
+name: Publish Swagger to GitHub Pages
+
+# The published Swagger URL always reflects main: any merged endpoint change
+# republishes automatically. PRs get a preview artifact instead (see
+# pr-api-tests.yml) so unreviewed specs never overwrite the public docs.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/openapi.js'
+      - 'openapi.json'
+      - 'scripts/build-swagger-site.mjs'
+      - '.github/workflows/publish-swagger.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build static Swagger site
+        env:
+          # Optional repository variable: deployed service URL for "Try it out".
+          SERVICE_URL: ${{ vars.SERVICE_URL }}
+        run: node scripts/build-swagger-site.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-pages/
+      - id: deployment
+        uses: actions/deploy-pages@v4

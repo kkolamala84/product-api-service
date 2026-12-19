@@ -134,11 +134,16 @@ Key design decisions:
    `AUTOMATION_PASSWORD` / `JWT_SECRET` repository secrets. If the secrets
    are absent (e.g. fork PRs), workflows mint ephemeral masked values so the
    gate still runs — the ephemeral service only exists for that run anyway.
-6. **Swagger publishing:** PRs upload a Swagger *preview artifact*;
-   merging to `main` publishes the public site to GitHub Pages
-   (`https://<owner>.github.io/<repo>/`). Unreviewed specs never overwrite
-   the public docs. One-time setup: repo **Settings → Pages → Source:
-   GitHub Actions** (free for public repos).
+6. **One GitHub Pages site for Swagger + reports** (published to the
+   `gh-pages` branch): Swagger UI at the root
+   (`https://<owner>.github.io/<repo>/`, updated on merge to `main`), each
+   PR's Playwright HTML report at `.../reports/pr-<n>/` — linked directly
+   in the PR comment, no artifact download needed — and adhoc reports at
+   `.../reports/adhoc-<run>/`. PR reports are removed when the PR closes.
+   One-time setup: repo **Settings → Pages → Source: Deploy from a branch →
+   `gh-pages` / (root)** (free for public repos; the branch is created by
+   the first publish). Reports on Pages are public, like the Swagger site —
+   don't put secrets in test names/attachments.
 
 ## Adding / changing an endpoint (developer checklist)
 
@@ -196,8 +201,9 @@ verify the deployed instance end to end.
 - Single static automation user; no user store, refresh tokens, or RBAC.
 - Generated contract tests assert documented statuses only; example payloads
   for `POST` leave a uniquely-named product behind on deployed targets.
-- Playwright HTML reports are downloadable artifacts (GitHub can't render
-  them in-PR); the PR comment links the run and summarizes pass/fail.
+- Playwright HTML reports are published to GitHub Pages per PR and linked
+  in the PR comment (publicly readable, removed on PR close); the artifact
+  copy is kept for 14 days as a fallback.
 - Permissive CORS so Pages Swagger can call the deployed API; tighten
   before real use. SQLite is single-writer — fine here, not for scale.
 

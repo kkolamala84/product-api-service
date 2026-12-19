@@ -9,7 +9,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write # push the Playwright report to the gh-pages branch
   pull-requests: write
 
 concurrency:
@@ -81,6 +81,15 @@ jobs:
           path: playwright-report/
           retention-days: 14
 
+      - name: Publish Playwright report to GitHub Pages (clickable link, no download)
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./playwright-report
+          destination_dir: reports/pr-${{ github.event.pull_request.number }}
+          keep_files: true # preserve Swagger at root and other PRs' reports
+
       - name: Upload Swagger preview + test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -114,7 +123,7 @@ jobs:
               `|---|---|---|`,
               `| ${passed} | ${failed} | ${flaky} |`,
               '',
-              `- 📊 **Playwright HTML report**: download the \`playwright-report-pr-${context.payload.pull_request.number}\` artifact from [this workflow run](${runUrl}) and open \`index.html\``,
+              `- 📊 **Playwright HTML report**: [open the report](https://${context.repo.owner}.github.io/${context.repo.repo}/reports/pr-${context.payload.pull_request.number}/) (also kept as the \`playwright-report-pr-${context.payload.pull_request.number}\` artifact in [this workflow run](${runUrl}))`,
               `- 📘 **Swagger preview for this PR**: \`swagger-preview-pr-${context.payload.pull_request.number}\` artifact in the same run (published to GitHub Pages after merge to \`main\`)`,
               `- 🔐 Tests signed in as \`automation_user\` via \`ApiSignIn\` and injected the Bearer token into every request`,
               `- 🧬 Client + contract tests were regenerated from the running service's \`/openapi.json\` and checked for drift`,

@@ -1,0 +1,38 @@
+name: Clean up PR Playwright report
+
+# Removes reports/pr-<n>/ from the gh-pages branch when a PR closes, so
+# published reports do not accumulate forever.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          fetch-depth: 1
+        continue-on-error: true # gh-pages may not exist yet
+      - name: Remove this PR's report
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -d "reports/pr-${PR_NUMBER}" ]; then
+            echo "No published report for PR #${PR_NUMBER}; nothing to clean."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git rm -r --quiet "reports/pr-${PR_NUMBER}"
+          git commit -m "chore: remove Playwright report for PR #${PR_NUMBER}"
+          git push origin gh-pages

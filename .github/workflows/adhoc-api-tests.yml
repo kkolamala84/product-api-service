@@ -17,7 +17,7 @@ on:
         default: ''
 
 permissions:
-  contents: read
+  contents: write # publish the Playwright report to gh-pages
 
 jobs:
   adhoc:
@@ -92,6 +92,19 @@ jobs:
           name: playwright-report-adhoc-${{ github.run_number }}
           path: playwright-report/
           retention-days: 14
+
+      - name: Publish Playwright report to GitHub Pages
+        if: always()
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./playwright-report
+          destination_dir: reports/adhoc-${{ github.run_number }}
+          keep_files: true
+
+      - name: Link the report in the run summary
+        if: always()
+        run: 'echo "Playwright report: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/reports/adhoc-${{ github.run_number }}/" >> "$GITHUB_STEP_SUMMARY"'
 
       - name: Stop ephemeral service
         if: always() && inputs.base_url == ''

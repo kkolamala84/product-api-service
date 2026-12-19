@@ -1,7 +1,7 @@
 const express = require('express');
 const { rowToProduct } = require('./db');
 const { requireAuth } = require('./auth');
-// products.js - Express router for /products endpoints.
+// products.js - Express router for /products endpoints
 function validateProduct(body) {
   const details = [];
   if (!body || typeof body !== 'object') return ['body must be a JSON object'];
